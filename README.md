@@ -7,4 +7,6 @@ Accès : https://kronox45500.github.io/controlcrisis/
 
 - `index.html` : page de déverrouillage (déchiffrement dans le navigateur).
 - `game.enc` : contenu chiffré.
+- `tok.enc` (facultatif) : jeton d'accès pour les sauvegardes, chiffré avec la même clé.
+- Réglages : ajouter `#options` à l'adresse.
 - Branche `saves` : sauvegardes, chiffrées avec la même clé.

@@ -29,25 +29,13 @@ code{background:#0b0f14;border:1px solid #233142;border-radius:4px;padding:1px 5
   <h1>Accès protégé</h1>
   <p>Ce contenu est chiffré. Saisissez la clé pour l'ouvrir.</p>
   <form id="f1"><label for="k">Clé</label><input id="k" type="password" autocomplete="current-password" required><button id="b1">Déverrouiller</button></form>
-  <button class="lnk" id="optl" type="button">Options (sauvegardes GitHub, changer la clé)</button>
   <p id="m1" class="err"></p>
- </section>
- <section id="s2" class="hide">
-  <h1>Sauvegardes sur GitHub</h1>
-  <p>Pour enregistrer les parties dans le dépôt, collez un jeton d'accès GitHub limité à ce dépôt. Il est chiffré avec votre clé et reste sur cet appareil.</p>
-  <ol><li>Ouvrez <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com › Paramètres › Jetons à granularité fine</a>.</li>
-  <li>Accès au dépôt : <b>uniquement</b> <code id="rn"></code>.</li>
-  <li>Permissions du dépôt : <b>Contents</b> en <b>Read and write</b>. Rien d'autre.</li>
-  <li>Générez le jeton et collez-le ici.</li></ol>
-  <form id="f2"><label for="t">Jeton GitHub</label><input id="t" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"><button id="b2">Enregistrer et jouer</button></form>
-  <button class="sec" id="b3" type="button">Jouer sans GitHub (sauvegardes sur cet appareil)</button>
-  <p id="m2"></p>
  </section>
  <section id="s3" class="hide">
   <h1>Options</h1>
   <p id="m3s"></p>
-  <button class="sec" id="o1" type="button">Remplacer le jeton GitHub</button>
-  <button class="sec" id="o2" type="button">Oublier le jeton sur cet appareil</button>
+  <form id="f2"><label for="t">Jeton GitHub pour les sauvegardes (accès à <code id="rn"></code> uniquement, permission « Contents : Read and write »)</label><input id="t" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"><button class="sec" id="b2">Enregistrer le jeton pour tous les appareils</button></form>
+  <button class="sec" id="o2" type="button">Désactiver les sauvegardes GitHub</button>
   <form id="f3"><label for="n1">Nouvelle clé (12 caractères minimum)</label><input id="n1" type="password" autocomplete="new-password" minlength="12"><label for="n2">Confirmer la nouvelle clé</label><input id="n2" type="password" autocomplete="new-password" minlength="12"><button id="b4">Changer la clé</button></form>
   <p>Changer la clé rechiffre le jeu et toutes les sauvegardes du dépôt. Les autres appareils devront utiliser la nouvelle clé.</p>
   <label for="up">Installer une nouvelle version du jeu (fichier .html reçu)</label><input id="up" type="file" accept=".html,text/html">
@@ -59,7 +47,7 @@ code{background:#0b0f14;border:1px solid #233142;border-radius:4px;padding:1px 5
 <script>
 (()=>{
 'use strict';
-const OWNER='Kronox45500',REPO='controlcrisis',MAIN='main',SAVES='saves',DIR='saves',ITER=600000,TOKK='crgh.tok.'+REPO;
+const OWNER='Kronox45500',REPO='controlcrisis',MAIN='main',SAVES='saves',DIR='saves',ITER=600000,TOKK='crgh.tok.'+REPO,OPTS=location.hash==='#options';
 const $=id=>document.getElementById(id);
 const te=new TextEncoder(),td=new TextDecoder();
 const b64d=s=>Uint8Array.from(atob(s.replace(/\s/g,'')),c=>c.charCodeAt(0));
@@ -69,10 +57,9 @@ const gunz=async u=>new Uint8Array(await new Response(new Blob([u]).stream().pip
 async function derive(pass,salt,iter){const b=await crypto.subtle.importKey('raw',te.encode(pass.normalize('NFC').trim()),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:iter},b,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 async function seal(key,bytes){const iv=crypto.getRandomValues(new Uint8Array(12));const z=await gz(bytes);const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,z));return{v:1,gz:true,iv:b64e(iv),ct:b64e(ct)}}
 async function open(key,o){const p=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(o.iv)},key,b64d(o.ct)));return o.gz?gunz(p):p}
-let KEY=null,GAME=null,HTML=null,TOK=null,wantOpts=false;
+let KEY=null,GAME=null,HTML=null,TOK=null;
 $('rn').textContent=OWNER+'/'+REPO;
-$('optl').onclick=()=>{wantOpts=!wantOpts;$('optl').textContent=wantOpts?'Les options s\'afficheront après le déverrouillage':'Options (sauvegardes GitHub, changer la clé)'};
-const show=id=>['s1','s2','s3'].forEach(s=>$(s).classList.toggle('hide',s!==id));
+const show=id=>['s1','s3'].forEach(s=>$(s).classList.toggle('hide',s!==id));
 
 /* ---------- API GitHub ---------- */
 function api(path,opt){opt=opt||{};const h={Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',Authorization:'Bearer '+TOK};if(opt.body)h['Content-Type']='application/json';return fetch('https://api.github.com/repos/'+OWNER+'/'+REPO+path,{method:opt.method||'GET',headers:h,body:opt.body?JSON.stringify(opt.body):undefined,cache:'no-store'})}
@@ -101,23 +88,24 @@ function makeAdapter(){const shas={},pend=new Map();let timer=null,last=0,busy=f
 /* ---------- lancement ---------- */
 function launch(){window.CR_GH=TOK?makeAdapter():null;const h=HTML;HTML=null;document.open();document.write(h);document.close()}
 async function storeToken(t){localStorage.setItem(TOKK,JSON.stringify(await seal(KEY,te.encode(t))))}
+async function loadToken(){try{const s=localStorage.getItem(TOKK);if(s)return td.decode(await open(KEY,JSON.parse(s)))}catch(x){}
+ try{const r=await fetch('tok.enc',{cache:'no-store'});if(r.ok){const t=td.decode(await open(KEY,await r.json()));await storeToken(t);return t}}catch(x){}return null}
+async function repoToken(t){const cur=await api('/contents/tok.enc?ref='+MAIN);await putFile('tok.enc',MAIN,await seal(KEY,te.encode(t)),'Jeton chiffré',cur.ok?(await cur.json()).sha:undefined)}
 
 $('f1').onsubmit=async e=>{e.preventDefault();$('b1').disabled=true;$('m1').textContent='Déchiffrement…';
  try{if(!GAME){const r=await fetch('game.enc',{cache:'no-store'});if(!r.ok)throw new Error('Fichier chiffré introuvable.');GAME=await r.json()}
   KEY=await derive($('k').value,b64d(GAME.salt),GAME.iter||ITER);
   try{HTML=td.decode(await open(KEY,GAME))}catch(x){KEY=null;throw new Error('Clé incorrecte.')}
   $('k').value='';
-  try{const s=localStorage.getItem(TOKK);if(s)TOK=td.decode(await open(KEY,JSON.parse(s)))}catch(x){TOK=null}
-  if(wantOpts){$('m3s').textContent=TOK?'Sauvegardes GitHub : activées sur cet appareil.':'Sauvegardes GitHub : non configurées sur cet appareil.';show('s3')}
-  else if(TOK)launch();else show('s2')}
+  TOK=await loadToken();
+  if(OPTS){$('m3s').textContent=TOK?'Sauvegardes GitHub : activées.':'Sauvegardes GitHub : non configurées (sauvegardes sur cet appareil uniquement).';show('s3')}
+  else launch()}
  catch(err){$('m1').textContent=err.message;$('b1').disabled=false}};
-$('f2').onsubmit=async e=>{e.preventDefault();const t=$('t').value.trim();if(!t)return;$('b2').disabled=true;$('m2').className='';$('m2').textContent='Vérification du jeton…';
- TOK=t;try{await checkToken();await ensureBranch();await storeToken(t);$('t').value='';launch()}
- catch(err){TOK=null;$('m2').className='err';$('m2').textContent=err.message;$('b2').disabled=false}};
-$('b3').onclick=()=>{TOK=null;launch()};
-$('o1').onclick=()=>show('s2');
-$('o2').onclick=()=>{localStorage.removeItem(TOKK);TOK=null;$('m3s').textContent='Jeton oublié sur cet appareil.'};
-$('o3').onclick=()=>{if(TOK)launch();else show('s2')};
+$('f2').onsubmit=async e=>{e.preventDefault();const t=$('t').value.trim();if(!t)return;const m=$('m3');$('b2').disabled=true;m.className='';m.textContent='Vérification du jeton…';
+ const old=TOK;TOK=t;try{await checkToken();await ensureBranch();await repoToken(t);await storeToken(t);$('t').value='';m.className='ok';m.textContent='Jeton enregistré, chiffré avec la clé. Sur tous les appareils, la clé suffit désormais.';$('m3s').textContent='Sauvegardes GitHub : activées.'}
+ catch(err){TOK=old;m.className='err';m.textContent=err.message}finally{$('b2').disabled=false}};
+$('o2').onclick=async()=>{const m=$('m3');try{if(TOK){const cur=await api('/contents/tok.enc?ref='+MAIN);if(cur.ok)await api('/contents/tok.enc',{method:'DELETE',body:{message:'Sauvegardes GitHub désactivées',sha:(await cur.json()).sha,branch:MAIN}})}}catch(x){}localStorage.removeItem(TOKK);TOK=null;m.className='';m.textContent='Sauvegardes GitHub désactivées.';$('m3s').textContent='Sauvegardes GitHub : non configurées.'};
+$('o3').onclick=()=>{history.replaceState(null,'',location.pathname);launch()};
 $('b5').onclick=async()=>{const m=$('m3');m.className='err';const f=$('up').files[0];if(!f){m.textContent='Choisissez d\'abord le fichier .html.';return}
  if(!TOK){m.textContent='Il faut un jeton GitHub pour publier.';return}
  const h=await f.text();if(!h.includes('crisisroom-version')){m.textContent='Ce fichier n\'est pas une version du jeu.';return}
@@ -135,6 +123,7 @@ $('f3').onsubmit=async e=>{e.preventDefault();const a=$('n1').value,b=$('n2').va
   m.textContent='Rechiffrement du jeu…';const g=await seal(NK,te.encode(HTML));g.salt=b64e(salt);g.iter=ITER;g.kdf='PBKDF2-SHA256';
   const cur=await api('/contents/game.enc?ref='+MAIN);await putFile('game.enc',MAIN,g,'Nouvelle clé',cur.ok?(await cur.json()).sha:undefined);
   for(const [name,plain,sha] of saves){m.textContent='Rechiffrement de '+name+'…';await putFile(DIR+'/'+name,SAVES,await seal(NK,plain),'Nouvelle clé',sha)}
+  const tc=await api('/contents/tok.enc?ref='+MAIN);if(tc.ok)await putFile('tok.enc',MAIN,await seal(NK,te.encode(TOK)),'Nouvelle clé',(await tc.json()).sha);
   KEY=NK;GAME=g;await storeToken(TOK);$('n1').value='';$('n2').value='';m.className='ok';m.textContent='Clé changée. Le site sera à jour dans une à deux minutes.'}
  catch(err){m.className='err';m.textContent=err.message}finally{$('b4').disabled=false}};
 })();
